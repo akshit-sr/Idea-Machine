@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "idea-machine",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2026-12-17",
+  "observability": { "enabled": true },
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  // Approximate limits, counted per Cloudflare location. The hard stop on
+  // spending is the free tier itself: with no billing set up, there is no bill.
+  "ratelimits": [
+    { "name": "UNLOCK_LIMIT", "namespace_id": "4101", "simple": { "limit": 5, "period": 60 } },
+    { "name": "GENERATE_LIMIT", "namespace_id": "4102", "simple": { "limit": 12, "period": 60 } }
+  ]
+}
