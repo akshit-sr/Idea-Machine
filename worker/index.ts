@@ -1,15 +1,12 @@
 import type { ErrorCode, SessionInfo, StreamEvent } from "../shared/types";
 import { write } from "./ai";
-import { hasSession, makeSessionCookie, sameText } from "./auth";
+import { resetsAt, visitorOf } from "./daily";
 import { isSample, type Env } from "./env";
 import { readRequest } from "./input";
 import { writeSample } from "./sample";
 
-const json = (body: unknown, status = 200, headers: HeadersInit = {}) =>
-  Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
+const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 const fail = (code: ErrorCode, status: number) => json({ error: code }, status);
-
-const visitor = (request: Request) => request.headers.get("CF-Connecting-IP") ?? "local";
 
 async function readJson(request: Request): Promise<unknown> {
   if (!request.headers.get("Content-Type")?.startsWith("application/json")) return null;
@@ -22,41 +19,46 @@ async function readJson(request: Request): Promise<unknown> {
   }
 }
 
-/** `local` is true only under `npm run dev`, where nobody else can reach the app and a lock is just in the way. */
+/** `local` is true only under `npm run dev`, where nobody else can reach the app and a limit is just in the way. */
 export async function handle(request: Request, env: Env, local = false): Promise<Response> {
   const url = new URL(request.url);
   const route = `${request.method} ${url.pathname}`;
-  const passcode = env.STUDIO_PASSCODE || (local ? "local" : "");
-  const unlocked = async () => local || hasSession(request.headers.get("Cookie"), passcode);
 
-  // Without a passcode the app stays shut, so a missed setup step can't expose the AI key.
-  if (!passcode) return fail("not_set_up", 503);
+  if (!env.GEMINI_API_KEY && !isSample(env)) return fail("not_set_up", 503);
 
   if (route === "GET /api/session") {
-    const info: SessionInfo = { unlocked: await unlocked(), sample: isSample(env) };
+    const info: SessionInfo = { sample: isSample(env) };
     return json(info);
   }
 
-  if (route === "POST /api/unlock") {
-    if (!(await env.UNLOCK_LIMIT.limit({ key: visitor(request) })).success) return fail("too_many", 429);
-    const body = (await readJson(request)) as { passcode?: unknown } | null;
-    if (typeof body?.passcode !== "string" || !(await sameText(body.passcode, passcode))) return fail("wrong_passcode", 401);
-    return json({ ok: true }, 200, { "Set-Cookie": await makeSessionCookie(passcode, url.protocol === "https:") });
-  }
-
   if (route === "POST /api/generate") {
-    if (!(await unlocked())) return fail("locked", 401);
-    if (!(await env.GENERATE_LIMIT.limit({ key: visitor(request) })).success) return fail("too_many", 429);
+    const visitor = visitorOf(request.headers.get("CF-Connecting-IP") ?? "local");
+    if (!(await env.GENERATE_LIMIT.limit({ key: visitor })).success) return fail("too_many", 429);
     const input = readRequest(await readJson(request));
     if (!input) return fail("bad_input", 400);
 
     const stop = new AbortController();
-    if (isSample(env)) return streamed(writeSample(input, stop.signal), stop);
-    if (!env.GEMINI_API_KEY) return fail("not_set_up", 503);
-    return streamed(write(input, env.GEMINI_API_KEY, stop.signal), stop);
+    const events = isSample(env) ? writeSample(input, stop.signal) : write(input, env.GEMINI_API_KEY!, stop.signal);
+    if (local) return streamed(events, stop);
+
+    const daily = env.DAILY.getByName("everyone");
+    const turn = await daily.take(visitor);
+    if (!turn.ok) return json({ error: turn.code, resetsAt: resetsAt() }, 429);
+    return streamed(counted(events, turn.left, () => daily.giveBack(visitor)), stop);
   }
 
   return json({ error: "not_found" }, 404);
+}
+
+/** Failures the visitor couldn't help, and that cost none of the free allowance. */
+const NOT_THEIR_FAULT = new Set<ErrorCode>(["ai_busy", "ai_quota", "ai_key", "unknown"]);
+
+/** Says how many turns are left when it's done, and gives the turn back if the AI let them down. */
+async function* counted(events: AsyncGenerator<StreamEvent>, left: number, giveBack: () => Promise<void>): AsyncGenerator<StreamEvent> {
+  for await (const event of events) {
+    if (event.t === "error" && NOT_THEIR_FAULT.has(event.code)) await giveBack();
+    yield event.t === "done" ? { ...event, left } : event;
+  }
 }
 
 /** Sends events as they happen, and stops paying for the AI if the page goes away. */
@@ -75,5 +77,6 @@ function streamed(events: AsyncGenerator<StreamEvent>, stop: AbortController): R
   return new Response(body, { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
-// Vite replaces DEV with a fixed false when it builds, so the live site can't be talked into skipping the lock.
+// Vite replaces DEV with a fixed false when it builds, so the live site can't be talked into skipping the limits.
+export { Daily } from "./daily";
 export default { fetch: (request, env) => handle(request, env, import.meta.env.DEV) } satisfies ExportedHandler<Env>;

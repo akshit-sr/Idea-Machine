@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ApiError, MESSAGES, unlock } from "../api";
+import { useEffect, useRef, useState } from "react";
 import type { Idea } from "../recent";
 import { Icon } from "./Icon";
 
@@ -16,42 +15,6 @@ function useModal(onClose: () => void) {
       if (e.target === ref.current) ref.current!.close();
     },
   };
-}
-
-export function Passcode({ onClose, onUnlocked }: { onClose: () => void; onUnlocked: () => void }) {
-  const modal = useModal(onClose);
-  const [value, setValue] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      await unlock(value);
-      onUnlocked();
-    } catch (err) {
-      setError(MESSAGES[err instanceof ApiError ? err.code : "unknown"]);
-      setBusy(false);
-    }
-  };
-
-  return (
-    <dialog {...modal} className="passcode" aria-labelledby="pass-h">
-      <form onSubmit={submit}>
-        <h2 id="pass-h">Studio passcode</h2>
-        <p>This keeps strangers from using up the studio's free AI allowance. Ask whoever set up the app if you don't have it. You'll only need it once every 30 days.</p>
-        <input type="password" autoComplete="current-password" aria-label="Studio passcode" aria-invalid={error !== ""} aria-describedby="pass-e" autoFocus value={value} onChange={(e) => setValue(e.target.value)} />
-        <p id="pass-e" className="error" role="alert">
-          {error}
-        </p>
-        <button type="submit" className="primary" disabled={!value || busy}>
-          {busy ? "Unlocking…" : "Unlock"}
-        </button>
-      </form>
-    </dialog>
-  );
 }
 
 export function Recent({ ideas, onOpen, onRemove, onRestore, onClose }: { ideas: Idea[]; onOpen: (idea: Idea) => void; onRemove: (id: string) => void; onRestore: (idea: Idea, place: number) => void; onClose: () => void }) {

@@ -3,7 +3,11 @@ import { parsePartialJson } from "../shared/partial-json";
 import type { ErrorCode, GenerateRequest, Package, SessionInfo, StreamEvent } from "../shared/types";
 
 export class ApiError extends Error {
-  constructor(readonly code: ErrorCode | "offline") {
+  constructor(
+    readonly code: ErrorCode | "offline",
+    /** When a daily limit starts afresh. */
+    readonly resetsAt?: number,
+  ) {
     super(code);
   }
 }
@@ -17,8 +21,8 @@ async function call(path: string, init?: RequestInit): Promise<Response> {
     throw new ApiError("offline");
   }
   if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: ErrorCode };
-    throw new ApiError(body.error ?? "unknown");
+    const body = (await res.json().catch(() => ({}))) as { error?: ErrorCode; resetsAt?: number };
+    throw new ApiError(body.error ?? "unknown", body.resetsAt);
   }
   return res;
 }
@@ -31,10 +35,9 @@ const post = (body: unknown, signal?: AbortSignal): RequestInit => ({
 });
 
 export const getSession = async () => (await (await call("/api/session")).json()) as SessionInfo;
-export const unlock = (passcode: string) => call("/api/unlock", post({ passcode }));
 
 /** Calls `onUpdate` with everything written so far, each time more arrives. */
-export async function generate(req: GenerateRequest, onUpdate: (soFar: Partial<Package>, chars: number) => void, signal: AbortSignal): Promise<{ sample: boolean }> {
+export async function generate(req: GenerateRequest, onUpdate: (soFar: Partial<Package>, chars: number) => void, signal: AbortSignal): Promise<{ sample: boolean; left?: number }> {
   const res = await call("/api/generate", post(req, signal));
   const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
   let pending = "";
@@ -63,7 +66,7 @@ export async function generate(req: GenerateRequest, onUpdate: (soFar: Partial<P
       } else {
         if (event.t === "error") throw new ApiError(event.code);
         onUpdate(readPackage(parsePartialJson(text)), text.length);
-        return { sample: event.sample };
+        return { sample: event.sample, left: event.left };
       }
     }
     if (grew) onUpdate(readPackage(parsePartialJson(text)), text.length);
@@ -71,9 +74,9 @@ export async function generate(req: GenerateRequest, onUpdate: (soFar: Partial<P
 }
 
 export const MESSAGES: Record<ErrorCode | "offline", string> = {
-  locked: "Enter the studio passcode to carry on.",
-  wrong_passcode: "That passcode doesn't match. Check it and try again.",
-  not_set_up: "The app isn't set up yet. Add STUDIO_PASSCODE and GEMINI_API_KEY on the server; the README shows how.",
+  daily_yours: "You've used all your ideas for today.",
+  daily_everyone: "Everyone's free ideas for today are used up.",
+  not_set_up: "The app isn't set up yet. Add GEMINI_API_KEY on the server; the README shows how.",
   too_many: "That was a lot of tries in a row. Wait a minute, then try again.",
   bad_input: "Something in the form is too long. Shorten the topic or details and try again.",
   ai_key: "The AI key was turned down. Check GEMINI_API_KEY on the server.",
@@ -84,3 +87,11 @@ export const MESSAGES: Record<ErrorCode | "offline", string> = {
   offline: "Can't reach the server. Check your connection and try again.",
   unknown: "Something went wrong on the server. Try again.",
 };
+
+/** What to tell people, with the time to come back in their own time zone. */
+export function explain(error: unknown): string {
+  if (!(error instanceof ApiError)) return MESSAGES.unknown;
+  if (!error.resetsAt) return MESSAGES[error.code];
+  const time = new Date(error.resetsAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return `${MESSAGES[error.code]} You can write more after ${time}.`;
+}

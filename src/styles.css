@@ -974,20 +974,6 @@ dialog::backdrop {
 dialog > * {
   padding: 30px;
 }
-.passcode form {
-  display: grid;
-  gap: 14px;
-}
-.passcode input {
-  width: 100%;
-  padding: 14px 18px;
-  border: 1px solid #ffffff80;
-  border-radius: 18px;
-  background: rgb(var(--tint) / 0.4);
-}
-.passcode .error:empty {
-  display: none;
-}
 .recent {
   width: min(600px, calc(100vw - 24px));
   overflow: hidden;

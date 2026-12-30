@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Package, Section } from "../shared/types";
-import { ApiError, generate, getSession, MESSAGES } from "./api";
+import { ApiError, explain, generate, getSession, MESSAGES } from "./api";
 import { Liquid, type LiquidHandle } from "./liquid/Liquid";
 import { Composer, KindSwitch, type Draft } from "./parts/Composer";
-import { Passcode, Recent } from "./parts/Dialogs";
+import { Recent } from "./parts/Dialogs";
 import { Icon } from "./parts/Icon";
 import { Results } from "./parts/Results";
 import { ShowOrb } from "./parts/ShowOrb";
@@ -30,7 +30,8 @@ export function App() {
   const [progress, setProgress] = useState(1);
   const [error, setError] = useState("");
   const [sample, setSample] = useState(false);
-  const [locked, setLocked] = useState<null | (() => void)>(null);
+  /** How many more times this visitor can ask today, once the server has said. */
+  const [left, setLeft] = useState<number>();
   const [showRecent, setShowRecent] = useState(false);
   const [recent, setRecent] = useState<Idea[]>(loadRecent);
   const ideaId = useRef("");
@@ -81,7 +82,7 @@ export function App() {
     const creep = setInterval(() => setProgress((p) => (p < 0.16 ? p + (0.16 - p) * 0.12 : p)), 400);
     let started = false;
     try {
-      const { sample } = await generate(
+      const { sample, left } = await generate(
         { ...draft, section, current: section ? pkg : undefined },
         (soFar, chars) => {
           setProgress((p) => Math.max(p, Math.min(0.16 + (chars / EXPECTED[scope]) * 0.8, 0.97)));
@@ -102,6 +103,7 @@ export function App() {
         stop.signal,
       );
       setSample(sample);
+      setLeft(left);
       source.current = draft;
       if (!section) {
         const id = crypto.randomUUID();
@@ -114,9 +116,7 @@ export function App() {
       setSelected(before.selected);
       setArt(before.art);
       if (stop.signal.aborted) return;
-      const code = e instanceof ApiError ? e.code : "unknown";
-      if (code === "locked") setLocked(() => () => void run(section));
-      else setError(MESSAGES[code]);
+      setError(explain(e));
     } finally {
       clearInterval(creep);
       setBusy(null);
@@ -194,20 +194,10 @@ export function App() {
 
       <main>
         {!hasResults && <ShowOrb kind={draft.kind} leaving={busy !== null} />}
-        <Composer draft={draft} onChange={change} onSubmit={() => void run()} onStop={() => running.current?.abort()} working={busy !== null} writingAll={busy === "all"} compact={hasResults} error={error} sample={sample} />
+        <Composer draft={draft} onChange={change} onSubmit={() => void run()} onStop={() => running.current?.abort()} working={busy !== null} writingAll={busy === "all"} compact={hasResults} error={error} sample={sample} left={left} />
         {hasResults && <Results thumb={thumb} onThumb={setThumb} pkg={pkg} selected={selected} busy={busy} onSelect={setSelected} onEdit={(patch) => setPkg((p) => ({ ...p, ...patch }))} onRedo={(s) => void run(s)} />}
       </main>
 
-      {locked && (
-        <Passcode
-          onClose={() => setLocked(null)}
-          onUnlocked={() => {
-            const go = locked;
-            setLocked(null);
-            go();
-          }}
-        />
-      )}
       {showRecent && <Recent ideas={recent} onOpen={open} onRemove={remove} onRestore={restore} onClose={() => setShowRecent(false)} />}
     </div>
   );

@@ -24,8 +24,8 @@ export interface GenerateRequest {
 }
 
 export type ErrorCode =
-  | "locked"
-  | "wrong_passcode"
+  | "daily_yours"
+  | "daily_everyone"
   | "not_set_up"
   | "too_many"
   | "bad_input"
@@ -41,11 +41,11 @@ export type StreamEvent =
   | { t: "delta"; text: string }
   /** Another model is taking over from the beginning. Drop what came before. */
   | { t: "restart" }
-  | { t: "done"; sample: boolean }
+  /** `left` is how many more times this visitor can ask today. Not sent when nothing is counted. */
+  | { t: "done"; sample: boolean; left?: number }
   | { t: "error"; code: ErrorCode };
 
 export interface SessionInfo {
-  unlocked: boolean;
   sample: boolean;
 }
 

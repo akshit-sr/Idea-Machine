@@ -27,7 +27,7 @@ cp .env.example .env
 npm run dev
 ```
 
-It starts with sample results, so you can try it without an AI key. There is no passcode on your own computer; only the built and live versions ask for one. To get real writing, put a free API key from [Google AI Studio](https://aistudio.google.com) in the same file and restart.
+It starts with sample results, so you can try it without an AI key. There is no daily limit on your own computer. To get real writing, put a free API key from [Google AI Studio](https://aistudio.google.com) in the same file and restart.
 
 | Command | What it does |
 |---|---|
@@ -41,13 +41,12 @@ It starts with sample results, so you can try it without an AI key. There is no 
 ```bash
 npx wrangler login
 npm run deploy
-npx wrangler secret put STUDIO_PASSCODE
 npx wrangler secret put GEMINI_API_KEY
 ```
 
-The app stays shut until a passcode is set, so it is safe to deploy first. Your `.env` file is never uploaded; the live site uses the two secrets above. Pick a long passcode. Use a key from a Google project with no billing set up, so it can never cost anything.
+The app writes nothing until the key is set, so it is safe to deploy first. Your `.env` file is never uploaded; the live site uses the secret above. **Anyone with the link can use the app**, so use a key from a Google project with no billing set up. Then it can never cost anything.
 
-Changing `STUDIO_PASSCODE` signs everyone out.
+Each visitor gets 20 requests a day, and the whole site 200. To change that, edit `DAILY_PER_VISITOR` and `DAILY_TOTAL` in `wrangler.jsonc` and deploy again. Compare the total with your own limits in [Google AI Studio](https://aistudio.google.com/rate-limit).
 
 ---
 
@@ -58,11 +57,11 @@ Changing `STUDIO_PASSCODE` signs everyone out.
 | Need | What that means for the design |
 |---|---|
 | Save the studio time | One screen, results appear as they are written, two copy buttons that match YouTube's two boxes |
-| Keep the AI key and its free allowance safe on a public link | The key stays on the server, behind a passcode and rate limits |
-| Cost nothing to run | Gemini's free tier, one small Cloudflare Worker, no database |
+| Keep the AI key and its free allowance safe on a public link | The key stays on the server, behind daily and per-minute limits |
+| Cost nothing to run | Gemini's free tier, one small Cloudflare Worker, and one counter |
 | Be easy to look after | One codebase, one deploy command, the AI provider in one file |
 
-It is built for a small team, not for public sign-ups. That is why there are no user accounts.
+It is a small free tool that anyone with the link can use. That is why there are no user accounts.
 
 ## The parts
 
@@ -80,9 +79,11 @@ flowchart LR
   subgraph Cloudflare
     Assets["Static files"]
     Worker["Worker: /api/*"]
-    Limits["Rate limits"]
-    Secrets[["Secrets:<br/>AI key, passcode"]]
+    Limits["Limit per minute"]
+    Daily[("Daily counter<br/>Durable Object")]
+    Secrets[["Secret:<br/>AI key"]]
     Worker --> Limits
+    Worker --> Daily
     Worker --> Secrets
   end
 
@@ -99,8 +100,8 @@ flowchart LR
 |---|---|---|
 | Interface | `src/` | Form, results, editing, copying, recent ideas |
 | Living background | `src/liquid/` | Liquid glass on the landing (`shader.ts`), film reels and music once writing starts (`scenes.ts`, moved by `stage.ts`). The same scenes play inside the glass ball on the landing. `swap.ts` times the wave between Song and Film, and `gl.ts` prepares it all in the background. Song's colours are in `palette.ts`. Also the progress indicator, and the source of each idea's artwork |
-| Server | `worker/index.ts` | Routes, access checks, streaming |
-| Access | `worker/auth.ts` | Passcode check and signed session cookie |
+| Server | `worker/index.ts` | Routes, checks, streaming |
+| Daily limit | `worker/daily.ts` | Counts today's requests, for each visitor and for everyone |
 | AI | `worker/ai.ts`, `worker/prompt.ts` | The only files that know which AI is used, and what it is told |
 | Shared | `shared/` | Types, limits and text helpers used by both sides |
 
@@ -115,15 +116,11 @@ sequenceDiagram
 
   You->>UI: Topic, then "Get ideas"
   UI->>W: POST /api/generate
-  alt No valid session
-    W-->>UI: 401 locked
-    UI->>You: Ask for the passcode
-    You->>UI: Passcode
-    UI->>W: POST /api/unlock
-    W-->>UI: Signed cookie, 30 days
-    UI->>W: POST /api/generate (sent again for you)
+  W->>W: Check limit per minute, input, daily limit
+  alt Daily limit reached
+    W-->>UI: 429 with the time it starts afresh
+    UI->>You: "You can write more after 1:30 pm"
   end
-  W->>W: Check session, rate limit, input
   W->>AI: Prompt, output schema, stream on
   opt Busy, silent, or free limit reached
     W->>AI: Same request to the next free model
@@ -145,9 +142,8 @@ If you press Stop or close the page, the Worker cancels the AI request too, so i
 
 | Route | Takes | Returns |
 |---|---|---|
-| `GET /api/session` | nothing | `{ unlocked, sample }` |
-| `POST /api/unlock` | `{ passcode }` | Session cookie, or `401` |
-| `POST /api/generate` | `{ kind, topic, mood, credits, section?, current? }` | A stream of JSON lines: `delta` (and `restart` if another model takes over), then `done` or `error` |
+| `GET /api/session` | nothing | `{ sample }`, or `503` when there is no AI key |
+| `POST /api/generate` | `{ kind, topic, mood, credits, section?, current? }` | A stream of JSON lines: `delta` (and `restart` if another model takes over), then `done` (with how many turns are `left` today) or `error`. `429` with `resetsAt` when a daily limit is reached |
 
 `section` and `current` are sent when only one part is being rewritten. The AI then sees the rest of the draft and returns just that part.
 
@@ -155,7 +151,11 @@ If you press Stop or close the page, the Worker cancels the AI request too, so i
 
 **Streaming, with JSON.** The AI must return a fixed shape (enforced by a schema), and a fixed shape normally means waiting for all of it. `shared/partial-json.ts` reads JSON that isn't finished yet, so titles show up as they are written. The cost is about 100 lines of our own code, tested by cutting real output at every possible character.
 
-**A shared passcode, not accounts.** It is enough for one studio and needs no database. The trade-off: you can't tell who used it, and removing one person means changing the passcode for everyone.
+**A daily limit, not a passcode or accounts.** Anyone can try the app straight away, and nobody can use up the free allowance alone. One Durable Object does all the counting, so the count is exact. Three details:
+
+- The day starts at midnight in California, when Google's allowance starts afresh.
+- If the AI fails, the turn is given back.
+- Visitors are told apart by internet address, so people on the same Wi-Fi share one allowance. Addresses are erased when the day is over.
 
 **Ideas live in the browser.** Nothing you write is stored on our server. The trade-off: ideas don't follow you to another device, and clearing the browser clears them. The last 20 are kept.
 
@@ -183,14 +183,13 @@ If frames still arrive unevenly, `src/liquid/pace.ts` draws fewer pixels, and tr
 | Risk | Protection |
 |---|---|
 | Someone takes the AI key | It is a Cloudflare secret, used only in the Worker. It is never sent to the browser, put in a web address or written to logs |
-| A stranger uses up the free allowance | Passcode, and 12 requests a minute per address |
-| Guessing the passcode | 5 tries a minute per address, and a comparison that doesn't leak timing |
-| A stolen or forged cookie | Signed, expires after 30 days, unreadable by scripts, not sent from other sites |
-| A missed setup step | No passcode set means every API route answers `503` |
+| A stranger uses up the free allowance | 20 requests a day and 12 a minute per visitor, and 200 a day for the whole site |
+| Another website uses our server | Browsers only allow requests from our own page |
+| A missed setup step | No AI key means every API route answers `503` |
 | Text in the topic trying to redirect the AI | The topic is marked as material, the output shape is fixed, and it is only ever shown as plain text |
 | Script injection | React escapes everything, and a strict Content-Security-Policy allows only our own files |
 
-Cloudflare's rate limits are approximate and counted per location. They slow abuse down rather than stop it completely. With no billing on the Google project, the worst case is a used-up allowance, not a bill.
+The limit per minute is approximate, but the daily ones are exact. Someone with many addresses could still use up the site's 200 for a day. With no billing on the Google project, the worst case is a used-up allowance, not a bill.
 
 ## When things go wrong
 
@@ -198,6 +197,7 @@ Cloudflare's rate limits are approximate and counted per location. They slow abu
 |---|---|
 | A model is busy or has reached its limit | Nothing: the next model answers |
 | All four have reached their limit | A message saying when to try again |
+| You, or everyone together, reach the daily limit | A message with the time you can come back, in your own time zone |
 | AI safety check declines a topic | You are asked to describe it differently |
 | Writing stops half way | Another model starts again. If none can finish, your previous results come back |
 | A bad AI key | A message that says exactly that |
@@ -207,9 +207,8 @@ Cloudflare's rate limits are approximate and counted per location. They slow abu
 ## If it needs to grow
 
 1. **Shared history across the team:** add Cloudflare D1 and store ideas on the server.
-2. **Knowing who did what:** put Cloudflare Access in front and drop the passcode.
-3. **Strict usage limits:** move the counters into a Durable Object.
-4. **Better titles over time:** record which title gets picked and use those picks to improve the prompt.
+2. **Only for the team again:** put Cloudflare Access in front, which also tells you who did what.
+3. **Better titles over time:** record which title gets picked and use those picks to improve the prompt.
 
 ## Built with
 

@@ -8,10 +8,14 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
+  // Anyone with the link can use the app, so these keep the free AI allowance from
+  // running out. Change the numbers, then run "npm run deploy".
+  "vars": { "DAILY_PER_VISITOR": "20", "DAILY_TOTAL": "200" },
+  "durable_objects": { "bindings": [{ "name": "DAILY", "class_name": "Daily" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Daily"] }],
   // Approximate limits, counted per Cloudflare location. The hard stop on
   // spending is the free tier itself: with no billing set up, there is no bill.
   "ratelimits": [
-    { "name": "UNLOCK_LIMIT", "namespace_id": "4101", "simple": { "limit": 5, "period": 60 } },
     { "name": "GENERATE_LIMIT", "namespace_id": "4102", "simple": { "limit": 12, "period": 60 } }
   ]
 }

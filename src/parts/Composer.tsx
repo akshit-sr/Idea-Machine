@@ -20,7 +20,11 @@ interface Props {
   compact: boolean;
   error: string;
   sample: boolean;
+  left?: number;
 }
+
+/** Only worth mentioning when it is running out. */
+const leftToday = (n?: number) => (n === undefined || n > 5 ? "" : n === 0 ? "That was your last one for today." : `You can ask ${n} more ${n === 1 ? "time" : "times"} today.`);
 
 const COPY: Record<Kind, { ask: string; example: string; mood: string }> = {
   song: { ask: "What's the song about?", example: "Rain on the last train home", mood: "Slow synth-pop, lonely but warm" },
@@ -40,7 +44,7 @@ export function KindSwitch({ kind, onChange, disabled }: { kind: Kind; onChange:
   );
 }
 
-export function Composer({ draft, onChange, onSubmit, onStop, working, writingAll, compact, error, sample }: Props) {
+export function Composer({ draft, onChange, onSubmit, onStop, working, writingAll, compact, error, sample, left }: Props) {
   const [open, setOpen] = useState(false);
   const copy = COPY[draft.kind];
   const ready = draft.topic.trim() !== "";
@@ -105,7 +109,7 @@ export function Composer({ draft, onChange, onSubmit, onStop, working, writingAl
       </div>
 
       <p className="said" role="status">
-        {writingAll ? "Writing your titles, description and hashtags…" : sample ? "Showing sample results. Add an AI key to write real ones." : ""}
+        {writingAll ? "Writing your titles, description and hashtags…" : sample ? "Showing sample results. Add an AI key to write real ones." : leftToday(left)}
       </p>
       {error && (
         <p className="error" role="alert">

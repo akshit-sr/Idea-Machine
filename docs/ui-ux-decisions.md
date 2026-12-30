@@ -70,7 +70,7 @@ There were two designs. The first was built around a spinning disc (entries 2, 3
 **Why:** people try more ideas when nothing can be lost.
 **Turned down:** regenerating everything every time.
 
-## 14. Ask for the passcode at the last moment
+## 14. Ask for the passcode at the last moment (the passcode was removed in 48)
 **Chose:** the app opens straight away. The passcode is asked for on the first "Get ideas", which then carries on by itself. It is remembered for 30 days.
 **Why:** the first thing you see should be the app, not a lock.
 **Turned down:** a login page.
@@ -151,7 +151,7 @@ There were two designs. The first was built around a spinning disc (entries 2, 3
 **Why:** ideas often arrive away from the desk.
 **Turned down:** hiding the glass on small screens.
 
-## 30. No lock where nobody else can get in
+## 30. No lock where nobody else can get in (the passcode was removed in 48)
 **Chose:** the passcode is only asked for on the live site. On your own computer the app just works. The box now says why it exists and who to ask.
 **Why:** it popped up in the middle of a first idea with no explanation, and the reaction was "the hell?". A lock should protect people, not surprise them.
 **Turned down:** keeping it everywhere for consistency.
@@ -240,3 +240,8 @@ There were two designs. The first was built around a spinning disc (entries 2, 3
 **Chose:** Film's hint is now "a keeper who forgot the sea".
 **Why:** the longer one needed two lines, so the form jumped taller on every change to Film.
 **Turned down:** always keeping room for two lines, which leaves an empty gap in Song.
+
+## 48. No passcode, a daily limit instead
+**Chose:** anyone with the link can use the app at once. Each visitor gets 20 requests a day. The app only mentions it when five or fewer are left. When they run out, it says what time you can write more, in your own time zone. If the AI fails, the turn is given back.
+**Why:** a passcode stops exactly the people you want to impress. A limit protects the free AI allowance just as well, and most people will never notice it.
+**Turned down:** a counter that is always on screen, which makes people feel rationed. Also accounts, which are a lot to ask before someone has seen a single title.
